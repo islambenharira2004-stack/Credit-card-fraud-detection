@@ -1,0 +1,119 @@
+```{r}
+library(tidyverse)
+library(tidymodels)
+library(dbscan) 
+library(Rtsne) 
+```
+```{r}
+credit_fraud <- read_csv("/home/islam/Documents/creditcard.csv")
+```
+
+
+```{r}
+sample <-
+  bind_rows(credit_fraud %>% filter(Class==1), 
+            		sample_n(credit_fraud %>% filter(Class==0), 
+                     			nrow(credit_fraud %>% filter(Class==1))*100)) 
+sample
+```
+
+```{r}
+sample %>% 
+  summarise(transactions = n(), 
+            fraud = sum(Class), 
+            fraud_cost = sum(Amount[Class==1]),
+            avg_fraud_value = fraud_cost / fraud, 
+            avg_fraud_cost = fraud_cost / transactions) 
+```
+
+```{r}
+sample %>% 
+  mutate(quintile = ntile(Amount, 5)) %>% 
+  group_by(quintile) %>% 
+  summarise(transactions = n(),
+            fraud_rate = sum(Class),
+            fraud_cost= sum(Amount[Class==1]),
+            avg_fraud_cost = fraud_cost / transactions,
+            quintile_cut_off = min(Amount))
+```
+
+```{r}
+sample %>% 
+  mutate(check = ifelse(Amount>=100,1,0)) %>% 
+  group_by(check) %>% 
+  summarise(transactions = n(),
+            fraudulent = sum(Class),
+            cost_to_check = n()*5,
+            cost_of_fraud =  sum(Amount[Class==1]),
+            precision = sum(Class) / n()) %>% 
+  mutate(lift = precision / (sum(fraudulent) / sum(transactions)), 
+         recall = fraudulent / sum(fraudulent), 
+         pct_transactions = transactions/ sum(transactions),
+         true_cost = ifelse(check==0, cost_of_fraud, cost_to_check))
+```
+
+```{r}
+glimpse(sample)
+```
+
+```{r}
+ggplot(sample, aes(x = V1, y = V2)) + 
+  geom_point(alpha = 0.3, show.legend = FALSE)
+```
+
+```{r}
+kNNdist(sample %>% select(-Time, Amount, Class), k =  55) 
+```
+
+```{r}
+kNNdistplot(sample %>% select(-Time, Amount, Class), k =  55)
+```
+
+```{r}
+tibble(dist = sort(kNNdist(sample %>% select(-Time, Amount, Class), k =  55), decreasing = F), 
+      	 index = 1:nrow(sample)) %>% 
+  ggplot(aes(x=index, y=dist)) + 
+    geom_line() +
+    coord_cartesian(xlim=c(3000, nrow(sample)),
+                    ylim=c(0, 200)) + 
+    geom_hline(yintercept=12, linetype='dashed', col = 'blue') 
+```
+
+```{r}
+quantile(kNNdist(sample %>% select(-Time, Amount, Class), k =  55), c(.75, .8, .9, .95, .99, .995, .999)) 
+```
+
+```{r}
+fraud_clus <- 
+  dbscan(sample %>% select(-Time, Amount, Class), eps = 7, minPts = 56)
+fraud_clus 
+```
+
+```{r}
+bind_cols(sample, cluster = fraud_clus$cluster) %>%
+  ggplot(aes(x=V1, y=V2, color=as.factor(cluster))) +
+  geom_point(position = "jitter")  
+```
+
+```{r}
+nd_cols(sample, cluster = fraud_clus$cluster) %>%
+  ggplot(aes(x=V1, y=V2, color=as.factor(cluster), alpha=as.factor(Class))) + # use the target to set the alpha level
+    geom_point(position = "jitter") +
+     scale_alpha_discrete(range = c(0.01, 1))
+```
+
+```{r}
+bind_cols(sample, cluster = fraud_clus$cluster) %>% 
+  mutate(check = ifelse(cluster == 0, 1,0)) %>%
+  group_by(check) %>%
+  summarise(transactions = n(),
+            fraudulent = sum(Class),
+            cost_to_check = n()*5,
+            cost_of_fraud =  sum(Amount[Class==1]),
+            precision = sum(Class) / n()) %>% 
+  mutate(lift = precision / (sum(fraudulent) / sum(transactions)), 
+         recall = fraudulent / sum(fraudulent), 
+         pct_transactions = transactions/ sum(transactions),
+         true_cost = ifelse(check==0, cost_of_fraud, cost_to_check))
+```
+
